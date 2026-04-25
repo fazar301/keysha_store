@@ -1,0 +1,322 @@
+.order-page {
+  padding-left: 1rem;
+  padding-right: 1rem;
+
+  @include media-breakpoint-up(md) {
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+
+  @include media-breakpoint-up(lg) {
+    padding-left: 3rem;
+    padding-right: 3rem;
+  }
+}
+
+.order-dashboard {
+  .order-list {
+    .order-details {
+      @include flex();
+      flex-direction: column;
+      height: 100%;
+    }
+
+    .order-box {
+      border-radius: $border-radius-default;
+      box-shadow: $box-shadow-secondary;
+
+      .order-first-item {
+        align-self: center;
+
+        .item-image {
+          border-top-right-radius: $border-radius-default;
+          border-top-left-radius: $border-radius-default;
+
+          @include media-breakpoint-up(lg) {
+            border-radius: $border-radius-default;
+          }
+
+          @include media-breakpoint-up(lg) {
+            width: 90px;
+            height: 90px;
+          }
+        }
+      }
+    }
+  }
+}
+
+/* start order success styles */
+.order-success {
+  .order-message {
+    text-align: center;
+  }
+
+  .order-success-actions {
+    text-align: center;
+
+    .btn-link {
+      margin-right: 10px;
+
+      @include media-breakpoint-down(xs) {
+        width: 100%;
+        margin-bottom: 10px;
+      }
+    }
+  }
+}
+
+/* end order success styles */
+
+/* start order meta styles */
+.order-meta {
+  .title {
+    border-bottom: $border-primary;
+    padding-bottom: 8px;
+    margin-bottom: 16px;
+  }
+
+  p {
+    text-transform: capitalize;
+    margin-bottom: 5px;
+  }
+}
+
+/* end order meta styles */
+
+/* start order items styles */
+.order-items {
+  h2 {
+    border-bottom: $border-primary;
+    padding-bottom: 8px;
+    margin-bottom: 16px;
+  }
+
+  .item {
+    &:last-child {
+      .order-item-box {
+        border-bottom: none;
+        padding-bottom: 0;
+        margin-bottom: 0;
+      }
+    }
+  }
+
+  .order-item-box {
+    border-bottom: $border-primary;
+    padding-bottom: 16px;
+    margin-bottom: 16px;
+
+    @include media-breakpoint-down(xs) {
+      .dropdown-confirm {
+        .btn-group {
+          width: 100%;
+
+          .nav-link {
+            width: 100%;
+            text-align: center;
+          }
+        }
+      }
+    }
+
+    @include media-breakpoint-up(md) {
+      .box {
+        width: 50%;
+      }
+    }
+
+    .dropdown-confirm {
+      background: transparent !important;
+      
+      .dropdown-menu {
+        min-width: 150px;
+      }
+    }
+
+    .item-details {
+      max-width: 200px;
+    }
+
+    .item-image {
+      width: 80px;
+      border-radius: $border-radius-default;
+    }
+  }
+
+  p {
+    margin-bottom: 0;
+  }
+
+  .price {
+    font-size: $font-size-medium;
+  }
+}
+
+/* end order items styles */
+
+/* start order summary styles */
+.order-summary {
+  border: $border-primary;
+
+  h2 {
+    border-bottom: $border-primary;
+    padding-bottom: 8px;
+    margin-bottom: 16px;
+  }
+}
+
+.order-summary-card {
+  border: $border-primary;
+  border-radius: $border-radius-default;
+  box-shadow: $box-shadow-secondary;
+  margin-bottom: 20px;
+
+  h4 {
+    color: $font-custom-color;
+    font-weight: $font-weight-medium;
+    margin-bottom: 16px;
+    padding-bottom: 8px;
+    border-bottom: $border-primary;
+  }
+
+  .summary-list {
+    .summary-row {
+      padding: 8px 0;
+      color: $font-custom-color;
+
+      &:last-of-type {
+        padding-bottom: 0;
+      }
+    }
+
+    hr {
+      margin: 12px 0;
+      border-top: $border-primary;
+    }
+
+    .font-weight-bold {
+      font-weight: $font-weight-medium;
+      color: $black;
+      font-size: $font-size-medium;
+    }
+  }
+}
+
+/* end order summary styles */
+
+.order-status {
+  color: $default-color !important;
+}
+
+/* start order common styles */
+.order-label {
+  font-weight: $font-weight-medium;
+  color: $font-custom-color;
+}
+
+/* end order common styles */
+
+/* start order tracking styles */
+.order-tracking {
+  border: $border-primary;
+  border-radius: $border-radius-default;
+  padding: 20px;
+  margin-top: 20px;
+
+  h4 {
+    color: $font-custom-color;
+    font-weight: $font-weight-medium;
+    margin-bottom: 16px;
+  }
+
+  .tracking-info {
+    background-color: #f8f9fa;
+    padding: 15px;
+    border-radius: $border-radius-default;
+    margin-bottom: 20px;
+
+    code {
+      background-color: #fff;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-size: 0.9em;
+    }
+  }
+
+  .tracking-history {
+    .timeline {
+      position: relative;
+      padding-left: 50px; // Tambah padding untuk jarak antara line/indikator dengan card
+
+      .timeline-item {
+        position: relative;
+        margin-bottom: 20px;
+        min-height: 60px; // Minimum height untuk alignment
+
+        &:last-child {
+          margin-bottom: 0;
+        }
+
+        // Line vertikal - hanya untuk item yang bukan terakhir
+        // Line dimulai dari tengah item saat ini sampai tengah item berikutnya
+        &:not(:last-child)::after {
+          content: '';
+          position: absolute;
+          left: 8px; // Posisi yang sama dengan marker center
+          top: 50%; // Mulai dari tengah card saat ini
+          height: calc(100% + 20px); // Panjang line sampai tengah item berikutnya (100% + margin-bottom)
+          width: 2px;
+          background-color: #dee2e6;
+          z-index: 0;
+          transform: translateX(-50%); // Center horizontal agar tepat di tengah marker
+        }
+
+        .timeline-marker {
+          position: absolute;
+          left: 8px; // Posisi center marker (sama dengan line center)
+          top: 50%;
+          transform: translateY(-50%) translateX(-50%); // Center vertical dan horizontal
+          width: 12px;
+          height: 12px;
+          border-radius: 50%;
+          background-color: #6c757d; // Default gray untuk status lama
+          border: 2px solid #fff;
+          box-shadow: 0 0 0 2px #6c757d;
+          z-index: 2; // Di atas line
+        }
+
+        .timeline-content {
+          background-color: #fff;
+          border: $border-primary;
+          border-radius: $border-radius-default;
+          padding: 15px;
+          box-shadow: $box-shadow-secondary;
+          min-height: 60px; // Minimum height untuk alignment
+          display: flex;
+          flex-direction: column;
+          justify-content: center; // Center content vertically
+          margin-left: 20px; // Jarak antara line/indikator dengan card (di luar card)
+
+          strong {
+            color: $font-custom-color;
+            display: block;
+            margin-bottom: 8px;
+          }
+
+          .badge {
+            margin-right: 5px;
+          }
+        }
+
+        // Indikator aktif pada status terakhir (bukan yang pertama)
+        &:last-child .timeline-marker {
+          background-color: #28a745;
+          box-shadow: 0 0 0 2px #28a745;
+        }
+      }
+    }
+  }
+}
+
+/* end order tracking styles */

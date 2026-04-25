@@ -1,0 +1,149 @@
+{
+  "ROLE ADMIN": [
+    {
+      "to": "",
+      "name": "Detail Akun",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/security",
+      "name": "Keamanan Akun",
+      "prefix": "/dashboard",
+      "provider": [
+        "Email"
+      ]
+    },
+    {
+      "to": "/address",
+      "name": "Alamat",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/product",
+      "name": "Produk",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/category",
+      "name": "Kategori",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/brand",
+      "name": "Merek",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/users",
+      "name": "Pengguna",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/merchant",
+      "name": "Merchant",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/orders",
+      "name": "Pesanan",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/review",
+      "name": "Ulasan",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/wishlist",
+      "name": "Daftar Keinginan",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/statistics",
+      "name": "Statistik",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/support",
+      "name": "Bantuan"
+    }
+  ],
+  "ROLE MERCHANT": [
+    {
+      "to": "",
+      "name": "Detail Akun",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/security",
+      "name": "Keamanan Akun",
+      "prefix": "/dashboard",
+      "provider": [
+        "Email"
+      ]
+    },
+    {
+      "to": "/address",
+      "name": "Alamat",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/brand",
+      "name": "Merek",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/product",
+      "name": "Produk",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/orders",
+      "name": "Pesanan",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/wishlist",
+      "name": "Daftar Keinginan",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/support",
+      "name": "Bantuan"
+    }
+  ],
+  "ROLE MEMBER": [
+    {
+      "to": "",
+      "name": "Detail Akun",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/security",
+      "name": "Keamanan Akun",
+      "prefix": "/dashboard",
+      "provider": [
+        "Email"
+      ]
+    },
+    {
+      "to": "/address",
+      "name": "Alamat",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/orders",
+      "name": "Pesanan",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/wishlist",
+      "name": "Daftar Keinginan",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/support",
+      "name": "Bantuan"
+    }
+  ]
+}
