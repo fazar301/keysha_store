@@ -256,37 +256,32 @@ router.post('/cost', async (req, res) => {
  */
 router.get('/tracking', async (req, res) => {
     try {
-        const { courier, airwayBill } = req.query;
+        const { courier, airwayBill, komerceOrderNo, orderId } = req.query;
 
-        console.log('Tracking request:', { courier, airwayBill });
-
-        // Validasi input
         if (!courier || !airwayBill) {
-            return res.status(400).json({
-                success: false,
-                error: 'Courier and airway bill number are required'
-            });
+            return res.status(400).json({ success: false, error: 'Courier and airway bill number are required' });
         }
 
-        const result = await rajaOngkir.getTrackingHistory(courier, airwayBill);
+        // Ambil localStatus dari order jika ada orderId
+        let localStatus = null;
+        if (orderId) {
+            try {
+                const Order = require('../../models/order');
+                const orderDoc = await Order.findById(orderId).select('shipping.trackingStatus');
+                localStatus = orderDoc?.shipping?.trackingStatus || null;
+            } catch (e) { /* silent */ }
+        }
+
+        const result = await rajaOngkir.getTrackingHistory(courier, airwayBill, komerceOrderNo || null, localStatus);
 
         if (result.success) {
-            res.status(200).json({
-                success: true,
-                tracking: result.data
-            });
+            res.status(200).json({ success: true, tracking: result.data, isSimulated: result.isSimulated || false });
         } else {
-            res.status(400).json({
-                success: false,
-                error: result.error || 'Failed to get tracking information'
-            });
+            res.status(400).json({ success: false, error: result.error || 'Failed to get tracking information' });
         }
     } catch (error) {
         console.error('Tracking error:', error);
-        res.status(500).json({
-            success: false,
-            error: 'Failed to get tracking information'
-        });
+        res.status(500).json({ success: false, error: 'Failed to get tracking information' });
     }
 });
 

@@ -36,7 +36,8 @@ const Admin = props => {
         <Col xs='12' md='7' xl='9'>
           <div className='panel-body'>
             <Switch>
-              <Route exact path='/dashboard' component={Account} />
+              <Route exact path='/dashboard' component={Statistics} />
+              <Route path='/dashboard/account' component={Account} />
               <Route path='/dashboard/security' component={AccountSecurity} />
               <Route path='/dashboard/address' component={Address} />
               <Route path='/dashboard/product' component={Product} />

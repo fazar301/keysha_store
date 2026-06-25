@@ -110,6 +110,50 @@ class RajaOngkirService {
     }
 
     /**
+     * Menghitung biaya ongkos kirim via Komerce Order API (collaborator)
+     * Endpoint: /tariff/api/v1/calculate
+     * Weight dalam KG, bukan gram
+     */
+    async getShippingCostForOrder(originId, destinationId, weightGram, courier, itemValue = 0, originPinPoint = '', destPinPoint = '') {
+        const deliveryApiKey = SHIPPING_DELIVERY_API_KEY || this.apiKey;
+        const weightKg = weightGram / 1000;
+        try {
+            const params = {
+                shipper_destination_id: originId,
+                receiver_destination_id: destinationId,
+                weight: weightKg,
+                item_value: itemValue
+            };
+            if (originPinPoint) params.origin_pin_point = originPinPoint;
+            if (destPinPoint) params.destination_pin_point = destPinPoint;
+
+            const config = {
+                method: 'GET',
+                url: `${KOMERCE_ORDER_API_URL}/tariff/api/v1/calculate`,
+                headers: { 'x-api-key': deliveryApiKey },
+                params
+            };
+            const response = await axios(config);
+            console.log('[OrderCost] calculate response:', JSON.stringify(response.data).slice(0, 800));
+
+            if (response.data?.meta?.status === 'success') {
+                const data = response.data.data || {};
+                // Gabungkan semua kategori (reguler, cargo, instant)
+                const all = [
+                    ...(data.calculate_reguler || []),
+                    ...(data.calculate_cargo || []),
+                    ...(data.calculate_instant || [])
+                ];
+                return { success: true, data: all };
+            }
+            return { success: false, error: response.data?.meta?.message || 'No data' };
+        } catch (err) {
+            console.log('[OrderCost] calculate failed:', err.response?.status, err.message);
+            return { success: false, error: err.message };
+        }
+    }
+
+    /**
      * Mendapatkan daftar semua provinsi
      * API Komerce endpoint: /api/v1/destination/province
      */
@@ -230,189 +274,206 @@ class RajaOngkirService {
     }
 
     /**
-     * Mendapatkan history tracking AWB (Air Waybill)
-     * API Komerce endpoint: /order/api/v1/orders/history-airway-bill
-     * @param {String} courier - Nama kurir (jne, pos, tiki, dll)
-     * @param {String} airwayBill - Nomor AWB yang akan di-track
+     * Mendapatkan history tracking AWB
+     * Endpoint: rajaongkir.komerce.id/api/v1/track/waybill (POST)
+     * Fallback ke simulasi jika AWB tidak valid (sandbox)
      */
-    async getTrackingHistory(courier, airwayBill) {
-        const endpoint = '/order/api/v1/orders/history-airway-bill';
+    async getTrackingHistory(courier, airwayBill, komerceOrderNo = null, localStatus = null) {
+        if (!airwayBill || airwayBill.trim() === '') {
+            return { success: false, error: 'AWB number is required' };
+        }
 
+        const cleanAWB = airwayBill.trim();
+        const courierLower = (courier || 'jne').toLowerCase().trim();
+
+        // Coba tracking via rajaongkir.komerce.id
         try {
-            // Validasi AWB
-            if (!airwayBill || airwayBill.trim() === '') {
-                return {
-                    success: false,
-                    error: 'AWB number is required'
-                };
-            }
-
-            // Validasi format AWB (biasanya format KOMERKOM... atau alphanumeric)
-            const cleanAWB = airwayBill.trim();
-            
-            // AWB biasanya minimal 10 karakter dan alphanumeric
-            if (cleanAWB.length < 10) {
-                return {
-                    success: false,
-                    error: `AWB number terlalu pendek: "${cleanAWB}". AWB biasanya minimal 10 karakter.`
-                };
-            }
-
-            // Map courier ke format yang diharapkan API Komerce
-            // API tracking mengharapkan format lowercase sederhana (jne, pos, tiki, dll)
-            const mapCourierForTracking = (courierName) => {
-                if (!courierName) return 'jne'; // Default
-
-                const courierLower = courierName.toLowerCase().trim();
-                
-                // Mapping courier codes ke format tracking API
-                const courierMap = {
-                    'jne': 'jne',
-                    'pos': 'pos',
-                    'pos indonesia': 'pos',
-                    'tiki': 'tiki',
-                    'sicepat': 'sicepat',
-                    'jnt': 'jnt',
-                    'j&t': 'jnt',
-                    'jnt express': 'jnt',
-                    'ninja': 'ninja',
-                    'ninja express': 'ninja',
-                    'lion': 'lion',
-                    'lion parcel': 'lion',
-                    'anteraja': 'anteraja',
-                    'rex': 'rex',
-                    'rpx': 'rpx',
-                    'sentral': 'sentral',
-                    'star': 'star',
-                    'wahana': 'wahana',
-                    'dse': 'dse',
-                    'idexpress': 'idexpress',
-                    'id express': 'idexpress',
-                    'sap': 'sap',
-                    'gosend': 'gosend'
-                };
-
-                // Cek apakah courier ada di map
-                if (courierMap[courierLower]) {
-                    return courierMap[courierLower];
-                }
-
-                // Jika tidak ada di map, coba extract code dari name
-                const extractedCode = courierLower.split(' ')[0];
-                if (courierMap[extractedCode]) {
-                    return courierMap[extractedCode];
-                }
-
-                // Jika masih tidak ditemukan, gunakan lowercase dari input (remove spaces)
-                return courierLower.replace(/\s+/g, '');
+            // Map courier code ke nama yang diharapkan tracking API
+            const courierMap = {
+                'jnt': 'jnt',
+                'jne': 'jne',
+                'sicepat': 'sicepat',
+                'ninja': 'ninja',
+                'lion': 'lion',
+                'sap': 'sap',
+                'anteraja': 'anteraja',
+                'idexpress': 'ide',
+                'ide': 'ide',
+                'pos': 'pos',
+                'tiki': 'tiki',
+                'wahana': 'wahana',
+                'first': 'first'
             };
+            const mappedCourier = courierMap[courierLower] || courierLower;
 
-            const normalizedCourier = mapCourierForTracking(courier);
-
-            // Gunakan SHIPPING_DELIVERY_API_KEY untuk tracking (sama dengan store order dan print label)
-            const deliveryApiKey = SHIPPING_DELIVERY_API_KEY || this.apiKey;
-
-            const config = {
-                method: 'GET',
-                url: `${KOMERCE_ORDER_API_URL}${endpoint}`,
-                headers: {
-                    'x-api-key': deliveryApiKey,
-                    'Content-Type': 'application/json'
-                },
-                params: {
-                    shipping: normalizedCourier,
-                    airway_bill: cleanAWB
-                }
-            };
-
-            console.log('Tracking request:', { 
-                originalCourier: courier,
-                normalizedCourier: normalizedCourier, 
-                airwayBill: cleanAWB, 
-                url: config.url,
-                params: config.params
+            console.log('Tracking AWB request:', {
+                url: `${this.baseURL}/api/v1/track/waybill`,
+                awb: cleanAWB,
+                courier: mappedCourier
             });
 
-            const response = await axios(config);
+            const response = await axios({
+                method: 'POST',
+                url: `${this.baseURL}/api/v1/track/waybill`,
+                headers: { 'key': this.apiKey },
+                params: { awb: cleanAWB, courier: mappedCourier }
+            });
 
-            // API Komerce menggunakan format response dengan meta dan data
-            if (response.data) {
-                if (response.data.meta) {
-                    const meta = response.data.meta;
+            console.log('Tracking AWB response:', JSON.stringify(response.data).slice(0, 300));
 
-                    if (meta.status === 'success' && meta.code === 200) {
-                        return {
-                            success: true,
-                            data: response.data.data || {}
-                        };
-                    } else {
-                        return {
-                            success: false,
-                            error: meta.message || 'API request failed'
-                        };
+            if (response.data?.meta?.status === 'success' && response.data?.data) {
+                // Normalize response ke format yang dipakai frontend
+                const d = response.data.data;
+                return {
+                    success: true,
+                    isSimulated: false,
+                    data: {
+                        summary: {
+                            courier_code: d.summary?.courier_code || courierLower,
+                            courier_name: d.summary?.courier_name || courier,
+                            waybill_number: d.summary?.waybill_number || cleanAWB,
+                            shipper_name: d.summary?.shipper_name || '',
+                            receiver_name: d.summary?.receiver_name || '',
+                            origin: d.summary?.origin || '',
+                            destination: d.summary?.destination || '',
+                            status: d.summary?.status || '',
+                        },
+                        manifest: (d.manifest || []).map(m => ({
+                            manifest_code: m.manifest_code || '',
+                            manifest_description: m.manifest_description || '',
+                            manifest_date: `${m.manifest_date || ''} ${m.manifest_time || ''}`.trim(),
+                            city_name: m.city_name || ''
+                        })),
+                        delivered: d.delivered || false
                     }
-                }
+                };
+            }
+        } catch (err) {
+            console.log('Tracking AWB failed, using simulation:', err.response?.status, err.response?.data?.meta?.message);
+        }
 
-                // Fallback untuk format lain
-                if (response.data.success === false || response.data.code === 400) {
-                    return {
-                        success: false,
-                        error: response.data.meta?.message || response.data.error || 'AWB data not found'
-                    };
-                }
+        // Fallback: simulasi dari Detail Order + localStatus
+        if (komerceOrderNo) {
+            return await this._getSimulatedTracking(komerceOrderNo, cleanAWB, courier, localStatus);
+        }
+
+        return { success: false, error: 'AWB tidak ditemukan dan tidak ada data simulasi tersedia.' };
+    }
+
+    /**
+     * Simulasi tracking menggunakan Detail Order API Komerce
+     * Jika ada localStatus (dari simulate-pickup), gunakan itu sebagai override
+     */
+    async _getSimulatedTracking(komerceOrderNo, awb, courier, localStatus = null) {
+        try {
+            const deliveryApiKey = SHIPPING_DELIVERY_API_KEY || this.apiKey;
+            const response = await axios({
+                method: 'GET',
+                url: `${KOMERCE_ORDER_API_URL}/order/api/v1/orders/detail`,
+                headers: { 'x-api-key': deliveryApiKey },
+                params: { order_no: komerceOrderNo }
+            });
+
+            console.log('Order detail for simulation:', JSON.stringify(response.data).slice(0, 400));
+
+            if (response.data?.meta?.status === 'success' && response.data?.data) {
+                const detail = response.data.data;
+                // Prioritaskan localStatus (dari simulasi) jika ada
+                const orderStatus = localStatus || detail.order_status || 'Diajukan';
+                const now = new Date();
+
+                const timeline = this._buildSimulatedTimeline(orderStatus, detail, now);
 
                 return {
                     success: true,
-                    data: response.data.data || response.data
+                    isSimulated: true,
+                    data: {
+                        summary: {
+                            courier_code: (courier || '').toLowerCase(),
+                            courier_name: detail.shipping || courier,
+                            waybill_number: awb,
+                            service_code: detail.shipping_type || '',
+                            shipper_name: detail.shipper_name || '',
+                            receiver_name: detail.receiver_name || '',
+                            origin: detail.shipper_address || '',
+                            destination: detail.receiver_address || '',
+                            status: orderStatus,
+                            live_tracking_url: detail.live_tracking_url || null
+                        },
+                        manifest: timeline,
+                        delivered: orderStatus.toLowerCase().includes('terkirim') || orderStatus.toLowerCase().includes('delivered')
+                    }
                 };
             }
 
-            return {
-                success: false,
-                error: 'No data received from API'
-            };
-        } catch (error) {
-            console.error('RajaOngkir Tracking API Error:', {
-                url: `${KOMERCE_ORDER_API_URL}${endpoint}`,
-                courier: courier,
-                airwayBill: airwayBill,
-                status: error.response?.status,
-                statusText: error.response?.statusText,
-                data: error.response?.data,
-                message: error.message
-            });
-            
-            // Extract error message dengan lebih detail
-            let errorMessage = 'Failed to connect to RajaOngkir Tracking API';
-            
-            if (error.response?.data) {
-                if (error.response.data.meta?.message) {
-                    errorMessage = error.response.data.meta.message;
-                } else if (error.response.data.error) {
-                    errorMessage = error.response.data.error;
-                } else if (error.response.data.message) {
-                    errorMessage = error.response.data.message;
-                } else if (typeof error.response.data === 'string') {
-                    errorMessage = error.response.data;
-                }
-            } else if (error.message) {
-                errorMessage = error.message;
-            }
-            
-            // Berikan saran jika error terkait invalid AWB
-            if (errorMessage.toLowerCase().includes('invalid') || 
-                errorMessage.toLowerCase().includes('not found') ||
-                errorMessage.toLowerCase().includes('cnote')) {
-                errorMessage = 'AWB belum tersedia di sistem tracking. Ini biasanya terjadi karena: 1) Paket belum di-pickup oleh kurir, 2) AWB belum aktif di sistem kurir (butuh waktu beberapa saat setelah generate label), atau 3) AWB number tidak valid. Silakan coba lagi setelah beberapa saat atau pastikan paket sudah di-pickup.';
-            }
-            
-            return {
-                success: false,
-                error: errorMessage,
-                details: error.response?.data || null,
-                status: error.response?.status
-            };
+            return { success: false, error: 'Order detail not found' };
+        } catch (err) {
+            console.error('Simulated tracking error:', err.response?.data || err.message);
+            return { success: false, error: 'Gagal mengambil data simulasi tracking' };
         }
+    }
+
+    /**
+     * Build timeline simulasi berdasarkan order_status dari Komerce
+     */
+    _buildSimulatedTimeline(orderStatus, detail, now) {
+        const fmt = (d) => d.toISOString().replace('T', ' ').slice(0, 16);
+        const orderCreated = detail.order_date
+            ? new Date(detail.order_date.split('-').reverse().join('-'))
+            : new Date(now.getTime() - 3 * 60 * 60 * 1000);
+        const t1 = new Date(orderCreated.getTime() + 30 * 60 * 1000);  // +30 menit
+        const t2 = new Date(orderCreated.getTime() + 60 * 60 * 1000);  // +1 jam
+        const t3 = new Date(orderCreated.getTime() + 90 * 60 * 1000);  // +1.5 jam
+        const s = orderStatus.toLowerCase();
+
+        const isPacking   = s.includes('packing') || s.includes('dipacking');
+        const isTransit   = s.includes('transit') || s.includes('perjalanan') || s.includes('dikirim');
+        const isDelivered = s.includes('delivered') || s.includes('terkirim') || s.includes('selesai');
+
+        const timeline = [
+            {
+                manifest_code: 'ORDER_CREATED',
+                manifest_description: 'Order dibuat',
+                manifest_date: fmt(orderCreated),
+                city_name: detail.shipper_address || ''
+            }
+        ];
+
+        if (isPacking || isTransit || isDelivered) {
+            timeline.push({
+                manifest_code: 'PACKING',
+                manifest_description: 'Paket sedang dipacking oleh seller',
+                manifest_date: fmt(t1),
+                city_name: detail.shipper_address || ''
+            });
+        }
+
+        if (isTransit || isDelivered) {
+            timeline.push({
+                manifest_code: 'PICKED_UP',
+                manifest_description: 'Paket telah di-pickup oleh kurir',
+                manifest_date: fmt(t2),
+                city_name: detail.shipper_address || ''
+            });
+            timeline.push({
+                manifest_code: 'IN_TRANSIT',
+                manifest_description: 'Paket dalam perjalanan menuju tujuan',
+                manifest_date: fmt(t3),
+                city_name: ''
+            });
+        }
+
+        if (isDelivered) {
+            timeline.push({
+                manifest_code: 'DELIVERED',
+                manifest_description: `Paket telah diterima oleh ${detail.receiver_name || 'penerima'}`,
+                manifest_date: fmt(now),
+                city_name: detail.receiver_address || ''
+            });
+        }
+
+        // Terbaru di atas
+        return timeline.reverse();
     }
 
     /**

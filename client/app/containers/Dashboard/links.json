@@ -1,7 +1,12 @@
 {
   "ROLE ADMIN": [
     {
-      "to": "",
+      "to": "/statistics",
+      "name": "Statistik",
+      "prefix": "/dashboard"
+    },
+    {
+      "to": "/account",
       "name": "Detail Akun",
       "prefix": "/dashboard"
     },
@@ -56,11 +61,6 @@
     {
       "to": "/wishlist",
       "name": "Daftar Keinginan",
-      "prefix": "/dashboard"
-    },
-    {
-      "to": "/statistics",
-      "name": "Statistik",
       "prefix": "/dashboard"
     },
     {

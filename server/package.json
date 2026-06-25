@@ -6,6 +6,8 @@
     "dev": "nodemon",
     "start": "cross-env NODE_ENV=production node index.js",
     "seed:db": "node utils/seed.js",
+    "seed:products": "node utils/seedProducts.js",
+    "create:admin": "node utils/createAdmin.js",
     "update:faithindustries": "node utils/updateProductsWithFaithIndustries.js",
     "debug:products": "node utils/debugProducts.js",
     "get-google-token": "node utils/getGoogleToken.js"

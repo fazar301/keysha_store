@@ -31,7 +31,7 @@ class OrderDetails extends React.PureComponent {
   };
 
   render() {
-    const { order, user, cancelOrder, updateOrderItemStatus, generateLabel, retryLabel, onBack, updateOrderTrackingStatus } = this.props;
+    const { order, user, cancelOrder, updateOrderItemStatus, generateLabel, retryLabel, simulatePickup, onBack, updateOrderTrackingStatus } = this.props;
     const { trackingStatus } = this.state;
     
     return (
@@ -44,6 +44,7 @@ class OrderDetails extends React.PureComponent {
               cancelOrder={cancelOrder}
               generateLabel={generateLabel}
               retryLabel={retryLabel}
+              simulatePickup={simulatePickup}
               onBack={onBack}
             />
           </Col>

@@ -1,7 +1,7 @@
 /**
  *
  * OrderTracking
- * Komponen untuk menampilkan tracking history paket
+ * Komponen untuk menampilkan tracking history paket (simulasi sandbox)
  *
  */
 
@@ -16,6 +16,7 @@ class OrderTracking extends React.PureComponent {
         super(props);
         this.state = {
             tracking: null,
+            isSimulated: false,
             loading: false,
             error: null
         };
@@ -28,31 +29,25 @@ class OrderTracking extends React.PureComponent {
         }
     }
 
-    componentDidUpdate(prevProps, prevState) {
-        const { order, onStatusChange } = this.props;
-        const { tracking } = this.state;
-        
-        // Check if order shipping info changed
+    componentDidUpdate(prevProps) {
+        const { order } = this.props;
+        const prevShipping = prevProps.order?.shipping;
+        const currShipping = order?.shipping;
+
+        // Hanya fetch ulang jika AWB atau komerceOrderNo berubah
         if (
-            order?.shipping?.airwayBill !== prevProps.order?.shipping?.airwayBill ||
-            order?.shipping?.courier !== prevProps.order?.shipping?.courier
+            currShipping?.airwayBill !== prevShipping?.airwayBill ||
+            currShipping?.komerceOrderNo !== prevShipping?.komerceOrderNo
         ) {
-            if (order?.shipping?.airwayBill && order?.shipping?.courier) {
+            if (currShipping?.airwayBill && currShipping?.courier) {
                 this.fetchTracking();
-            }
-        }
-        
-        // Notify parent when tracking status changes
-        if (tracking?.last_status && tracking?.last_status !== prevState?.tracking?.last_status) {
-            if (onStatusChange) {
-                onStatusChange(tracking.last_status);
             }
         }
     }
 
     fetchTracking = async () => {
         const { order } = this.props;
-        const { courier, airwayBill } = order.shipping || {};
+        const { courier, airwayBill, komerceOrderNo } = order.shipping || {};
 
         if (!courier || !airwayBill) {
             this.setState({ error: 'AWB number or courier not available' });
@@ -62,111 +57,89 @@ class OrderTracking extends React.PureComponent {
         this.setState({ loading: true, error: null });
 
         try {
-            const response = await axios.get(`${API_URL}/shipping/tracking`, {
-                params: {
-                    courier: courier,
-                    airwayBill: airwayBill
-                }
-            });
+            const params = { courier, airwayBill };
+            if (komerceOrderNo) params.komerceOrderNo = komerceOrderNo;
+            if (order._id) params.orderId = order._id;
+
+            const response = await axios.get(`${API_URL}/shipping/tracking`, { params });
 
             if (response.data.success) {
                 const trackingData = response.data.tracking;
                 this.setState({
                     tracking: trackingData,
+                    isSimulated: response.data.isSimulated || false,
                     loading: false
                 });
-                
-                // Notify parent about tracking status and update database
-                if (this.props.onStatusChange && trackingData?.last_status) {
-                    this.props.onStatusChange(trackingData.last_status);
-                    
-                    // Update order status in database
-                    if (this.props.order?._id) {
-                        try {
-                            await axios.put(
-                                `${API_URL}/order/${this.props.order._id}/tracking-status`,
-                                { trackingStatus: trackingData.last_status }
-                            );
-                        } catch (error) {
-                            // Silent fail - tidak perlu menampilkan error karena ini background update
-                            console.error('Error updating order tracking status:', error);
-                        }
-                    }
+
+                if (this.props.onStatusChange && trackingData?.summary?.status) {
+                    this.props.onStatusChange(trackingData.summary.status);
                 }
             } else {
-                // Error dari API
-                const errorMsg = response.data.error || 'Failed to fetch tracking information';
-                this.setState({
-                    error: errorMsg,
-                    loading: false
-                });
+                this.setState({ error: response.data.error || 'Failed to fetch tracking', loading: false });
             }
         } catch (error) {
-            console.error('Error fetching tracking:', error);
-            // Extract error message dari response
-            const errorMsg = error.response?.data?.error || 
-                           error.response?.data?.message ||
-                           'Failed to fetch tracking information';
-            this.setState({
-                error: errorMsg,
-                loading: false
-            });
+            const errorMsg = error.response?.data?.error || 'Failed to fetch tracking information';
+            this.setState({ error: errorMsg, loading: false });
         }
+    };
+
+    getStatusBadgeColor = (status) => {
+        const s = (status || '').toLowerCase();
+        if (s.includes('delivered') || s.includes('terkirim')) return 'success';
+        if (s.includes('transit') || s.includes('perjalanan') || s.includes('shipped')) return 'info';
+        if (s.includes('pickup') || s.includes('processing') || s.includes('diproses')) return 'primary';
+        if (s.includes('cancel') || s.includes('batal')) return 'danger';
+        return 'secondary';
     };
 
     render() {
         const { order } = this.props;
-        const { tracking, loading, error } = this.state;
+        const { tracking, isSimulated, loading, error } = this.state;
 
-        // Jika tidak ada AWB, jangan tampilkan tracking
-        if (!order?.shipping?.airwayBill) {
-            return (
-                <div className='order-tracking'>
-                    <h4>Tracking Paket</h4>
-                    <p className='text-muted'>Nomor resi (AWB) belum tersedia untuk order ini.</p>
-                </div>
-            );
-        }
+        if (!order?.shipping?.airwayBill) return null;
+
+        const manifest = tracking?.manifest || [];
+        const summary = tracking?.summary || {};
+        const currentStatus = summary.status || order?.shipping?.trackingStatus || 'Menunggu Pickup';
 
         return (
             <div className='order-tracking'>
                 <div className='d-flex justify-content-between align-items-center mb-3'>
-                    <h4>Tracking Paket</h4>
-                    <button
-                        className='btn btn-sm btn-outline-primary'
-                        onClick={this.fetchTracking}
-                        disabled={loading}
-                    >
+                    <div className='d-flex align-items-center'>
+                        <h4 className='mb-0'>Tracking Paket</h4>
+                        {isSimulated && (
+                            <span className='badge badge-warning ml-2' style={{ fontSize: '11px' }}>SIMULASI</span>
+                        )}
+                    </div>
+                    <button className='btn btn-sm btn-outline-primary' onClick={this.fetchTracking} disabled={loading}>
                         {loading ? 'Memuat...' : 'Refresh'}
                     </button>
                 </div>
 
                 <div className='tracking-info mb-3'>
                     <Row>
-                        <Col xs='4'>
-                            <strong>Nomor Resi (AWB):</strong>
-                        </Col>
-                        <Col xs='8'>
-                            <code>{order.shipping.airwayBill}</code>
-                        </Col>
+                        <Col xs='4'><strong>Nomor Resi (AWB):</strong></Col>
+                        <Col xs='8'><code>{order.shipping.airwayBill}</code></Col>
                     </Row>
                     <Row className='mt-2'>
-                        <Col xs='4'>
-                            <strong>Kurir:</strong>
-                        </Col>
+                        <Col xs='4'><strong>Kurir:</strong></Col>
+                        <Col xs='8'>{order.shipping.courier?.toUpperCase() || '-'}</Col>
+                    </Row>
+                    <Row className='mt-2'>
+                        <Col xs='4'><strong>Status:</strong></Col>
                         <Col xs='8'>
-                            {order.shipping.courier?.toUpperCase() || '-'}
+                            <span className={`badge badge-${this.getStatusBadgeColor(currentStatus)}`}>
+                                {currentStatus}
+                            </span>
                         </Col>
                     </Row>
-                    {tracking?.last_status && (
+                    {summary.live_tracking_url && (
                         <Row className='mt-2'>
-                            <Col xs='4'>
-                                <strong>Status Terakhir:</strong>
-                            </Col>
+                            <Col xs='4'><strong>Live Tracking:</strong></Col>
                             <Col xs='8'>
-                                <span className={`badge badge-${this.getStatusBadgeColor(tracking.last_status)}`}>
-                                    {tracking.last_status}
-                                </span>
+                                <a href={summary.live_tracking_url} target='_blank' rel='noopener noreferrer'>
+                                    Buka Link Tracking
+                                </a>
                             </Col>
                         </Row>
                     )}
@@ -180,31 +153,30 @@ class OrderTracking extends React.PureComponent {
                     </div>
                 )}
 
-                {tracking && tracking.history && tracking.history.length > 0 && (
+                {manifest.length > 0 && (
                     <div className='tracking-history'>
-                        <h5 className='mb-3'>Riwayat Pengiriman</h5>
+                        <h5 className='mb-3'>
+                            Riwayat Pengiriman{' '}
+                            {isSimulated && <small className='text-muted'>(Simulasi)</small>}
+                        </h5>
                         <div className='timeline'>
-                            {tracking.history.map((item, index) => (
+                            {manifest.map((item, index) => (
                                 <div key={index} className='timeline-item'>
                                     <div className='timeline-marker'></div>
                                     <div className='timeline-content'>
                                         <div className='d-flex justify-content-between align-items-start'>
                                             <div>
-                                                <strong>{item.desc || item.description || '-'}</strong>
-                                                {item.status && (
-                                                    <div className='mt-1'>
-                                                        <span className='badge badge-secondary'>{item.status}</span>
-                                                        {item.code && (
-                                                            <span className='badge badge-light ml-2'>{item.code}</span>
-                                                        )}
+                                                <strong>{item.manifest_description || '-'}</strong>
+                                                {item.city_name && (
+                                                    <div className='text-muted' style={{ fontSize: '12px' }}>
+                                                        {item.city_name}
                                                     </div>
                                                 )}
+                                                <span className='badge badge-secondary mt-1'>
+                                                    {item.manifest_code}
+                                                </span>
                                             </div>
-                                            <div className='text-right'>
-                                                <small className='text-muted'>
-                                                    {item.date ? this.formatDate(item.date) : '-'}
-                                                </small>
-                                            </div>
+                                            <small className='text-muted text-right'>{item.manifest_date}</small>
                                         </div>
                                     </div>
                                 </div>
@@ -213,44 +185,14 @@ class OrderTracking extends React.PureComponent {
                     </div>
                 )}
 
-                {tracking && (!tracking.history || tracking.history.length === 0) && (
+                {!loading && !error && manifest.length === 0 && (
                     <div className='alert alert-info'>
-                        <strong>Info:</strong> Belum ada riwayat tracking tersedia. Paket mungkin belum dipickup oleh kurir.
+                        Belum ada riwayat tracking. Gunakan tombol simulasi di atas untuk update status pengiriman.
                     </div>
                 )}
             </div>
         );
     }
-
-    getStatusBadgeColor = (status) => {
-        const statusLower = status?.toLowerCase() || '';
-        if (statusLower.includes('delivered') || statusLower.includes('terkirim')) {
-            return 'success';
-        }
-        if (statusLower.includes('on delivery') || statusLower.includes('dalam perjalanan')) {
-            return 'info';
-        }
-        if (statusLower.includes('cancel') || statusLower.includes('batal')) {
-            return 'danger';
-        }
-        return 'secondary';
-    };
-
-    formatDate = (dateString) => {
-        try {
-            const date = new Date(dateString);
-            return date.toLocaleString('id-ID', {
-                year: 'numeric',
-                month: 'long',
-                day: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit'
-            });
-        } catch (e) {
-            return dateString;
-        }
-    };
 }
 
 export default OrderTracking;
-

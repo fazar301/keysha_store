@@ -37,6 +37,7 @@ class OrderPage extends React.PureComponent {
       updateOrderItemStatus,
       generateLabel,
       retryLabel,
+      simulatePickup,
       updateOrderTrackingStatus
     } = this.props;
 
@@ -52,6 +53,7 @@ class OrderPage extends React.PureComponent {
             updateOrderItemStatus={updateOrderItemStatus}
             generateLabel={generateLabel}
             retryLabel={retryLabel}
+            simulatePickup={simulatePickup}
             updateOrderTrackingStatus={updateOrderTrackingStatus}
             onBack={() => {
               if (window.location.toString().includes('success')) {

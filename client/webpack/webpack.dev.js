@@ -68,7 +68,7 @@ const config = {
     })
   ],
   devServer: {
-    port: 8080,
+    port: 3001,
     open: true,
     inline: true,
     compress: true,

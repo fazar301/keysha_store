@@ -309,8 +309,8 @@
           }
         }
 
-        // Indikator aktif pada status terakhir (bukan yang pertama)
-        &:last-child .timeline-marker {
+        // Indikator hijau pada item paling atas (status terbaru)
+        &:first-child .timeline-marker {
           background-color: #28a745;
           box-shadow: 0 0 0 2px #28a745;
         }

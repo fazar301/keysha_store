@@ -337,7 +337,16 @@ export const generateLabel = (orderId, destinationInfo = {}) => {
       const response = await axios.post(`${API_URL}/order/${orderId}/generate-label`, destinationInfo);
 
       if (response.data.success) {
-        // Refresh order untuk mendapatkan AWB terbaru
+        // Auto-download label PDF jika ada base64
+        if (response.data.data?.labelBase64) {
+          const link = document.createElement('a');
+          link.href = `data:application/pdf;base64,${response.data.data.labelBase64}`;
+          link.download = `label-${response.data.data.airwayBill || orderId}.pdf`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+        }
+
         dispatch(fetchOrder(orderId, false));
 
         const successfulOptions = {
@@ -381,6 +390,35 @@ export const retryLabel = (orderId) => {
         dispatch(success(successfulOptions));
       } else {
         handleError({ message: response.data.error || 'Gagal membuat label' }, dispatch);
+      }
+    } catch (error) {
+      handleError(error, dispatch);
+    } finally {
+      dispatch(setOrderLoading(false));
+    }
+  };
+};
+
+// Simulasi pickup paket (sandbox/development)
+export const simulatePickup = (orderId, step = 'pickup') => {
+  return async (dispatch) => {
+    try {
+      dispatch(setOrderLoading(true));
+
+      const response = await axios.post(`${API_URL}/order/${orderId}/simulate-pickup`, { step });
+
+      if (response.data.success) {
+        dispatch(fetchOrder(orderId, false));
+
+        const stepLabel = { pickup: 'Di-pickup Kurir', transit: 'Dalam Perjalanan', delivered: 'Terkirim' };
+        dispatch(success({
+          title: `Simulasi: ${stepLabel[step] || step}`,
+          message: response.data.message,
+          position: 'tr',
+          autoDismiss: 2
+        }));
+      } else {
+        handleError({ message: response.data.error }, dispatch);
       }
     } catch (error) {
       handleError(error, dispatch);

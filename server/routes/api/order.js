@@ -729,12 +729,63 @@ router.post('/:orderId/generate-label', auth, async (req, res) => {
       return sum + ((item.product?.price || 0) * (item.quantity || 1));
     }, 0);
 
-    const shippingCost = orderDoc.shipping?.cost || 0;
-    const shippingCashback = 0; // Default, bisa di-set dari promo
-    const serviceFee = 0; // 2.8% dari cod_value jika COD, 0 jika BANK TRANSFER
+    const totalWeight = cartDoc.products.reduce((sum, item) => {
+      return sum + ((item.product?.weight || 1000) * (item.quantity || 1));
+    }, 0);
+
+    const serviceFee = 0;
     const additionalCost = 0;
-    const grandTotal = productTotal + shippingCost + additionalCost - shippingCashback;
-    const codValue = 0; // 0 untuk BANK TRANSFER, sama dengan grandTotal untuk COD
+    const codValue = 0;
+
+    // Fetch ongkir dari Komerce tariff API agar shipping_cost, cashback, grandtotal match
+    let shippingCost = orderDoc.shipping?.cost || 0;
+    let shippingCashback = 0;
+    let grandTotal = productTotal + shippingCost;
+
+    const originDistrictId = parseInt(process.env.ORIGIN_DISTRICT_ID || '979');
+    const destDistrictId = parseInt(orderAddress.districtId || '');
+    const courierCode = (orderDoc.shipping.courier || 'jne').toLowerCase();
+    const serviceCode = (orderDoc.shipping.service || '').toUpperCase();
+    const originPinPoint = process.env.ORIGIN_PIN_POINT || '';
+
+    console.log('[ShippingRefresh] params:', { originDistrictId, destDistrictId, totalWeight, courierCode, serviceCode, productTotal });
+
+    if (originDistrictId && destDistrictId && !isNaN(destDistrictId)) {
+      try {
+        const costResult = await rajaOngkir.getShippingCostForOrder(
+          originDistrictId,
+          destDistrictId,
+          totalWeight,
+          courierCode,
+          productTotal,
+          originPinPoint,
+          ''
+        );
+        console.log('[ShippingRefresh] result:', JSON.stringify({ success: costResult.success, error: costResult.error, data: costResult.data }));
+
+        if (costResult.success && Array.isArray(costResult.data) && costResult.data.length > 0) {
+          // Cari service yang cocok berdasarkan shipping_name dan service_name
+          const matched = costResult.data.find(item =>
+            item.shipping_name?.toUpperCase() === courierCode.toUpperCase() &&
+            item.service_name?.toUpperCase() === serviceCode
+          ) || costResult.data.find(item =>
+            item.shipping_name?.toUpperCase() === courierCode.toUpperCase()
+          );
+
+          console.log('[ShippingRefresh] matched:', matched);
+
+          if (matched) {
+            shippingCost = matched.shipping_cost;
+            shippingCashback = matched.shipping_cashback || 0;
+            // grandtotal dari Komerce = product total + shipping_cost (sudah dihitung Komerce)
+            grandTotal = matched.grandtotal || (productTotal + shippingCost - shippingCashback);
+            console.log('[ShippingRefresh] updated:', { shippingCost, shippingCashback, grandTotal });
+          }
+        }
+      } catch (e) {
+        console.warn('[ShippingRefresh] error:', e.message);
+      }
+    }
 
     // Fungsi untuk menghitung insurance_value berdasarkan courier
     // Minimum order value untuk insurance adalah IDR 300,000
@@ -1086,10 +1137,7 @@ router.post('/:orderId/generate-label', auth, async (req, res) => {
     }
 
     // Step 2: Schedule Pickup untuk order (diperlukan sebelum print label)
-    // Hitung total weight untuk menentukan vehicle type
-    const totalWeight = cartDoc.products.reduce((sum, item) => {
-      return sum + ((item.product?.weight || 1000) * (item.quantity || 1));
-    }, 0);
+    // totalWeight sudah dihitung di atas
 
     // Tentukan vehicle type berdasarkan weight
     // Motor: < 5kg, Mobil: 5-10kg, Truk: >= 10kg
@@ -1220,7 +1268,7 @@ router.post('/:orderId/generate-label', auth, async (req, res) => {
 
     console.log('Label printed, AWB:', awbNumber);
 
-    // Step 3: Update order dengan AWB
+    // Update order dengan AWB dan set status Processing
     await Order.updateOne(
       { _id: orderId },
       {
@@ -1228,10 +1276,25 @@ router.post('/:orderId/generate-label', auth, async (req, res) => {
           'shipping.airwayBill': awbNumber,
           'shipping.komerceOrderId': komerceOrderId,
           'shipping.komerceOrderNo': komerceOrderNo,
-          'shipping.labelPrintedAt': new Date()
+          'shipping.labelPrintedAt': new Date(),
+          'shipping.trackingStatus': 'Dipacking'
         }
       }
     );
+
+    // Update cart item status ke Processing
+    const cartForUpdate = await Cart.findById(orderDoc.cart);
+    if (cartForUpdate) {
+      const bulkOps = cartForUpdate.products
+        .filter(item => item.status !== CART_ITEM_STATUS.Cancelled)
+        .map(item => ({
+          updateOne: {
+            filter: { _id: orderDoc.cart, 'products._id': item._id },
+            update: { $set: { 'products.$.status': CART_ITEM_STATUS.Processing } }
+          }
+        }));
+      if (bulkOps.length > 0) await Cart.bulkWrite(bulkOps);
+    }
 
     // Build label URL jika ada path
     const useSandbox = process.env.KOMERCE_USE_SANDBOX !== 'false' && process.env.NODE_ENV !== 'production';
@@ -1342,6 +1405,181 @@ router.post('/:orderId/retry-label', auth, async (req, res) => {
       success: false,
       error: 'Failed to generate label'
     });
+  }
+});
+
+/**
+ * GET /api/order/:orderId/label
+ * Download label PDF dari Komerce
+ */
+router.get('/:orderId/label', auth, async (req, res) => {
+  try {
+    const orderDoc = await Order.findById(req.params.orderId);
+    if (!orderDoc) return res.status(404).json({ success: false, error: 'Order not found' });
+
+    const komerceOrderNo = orderDoc.shipping?.komerceOrderNo;
+    if (!komerceOrderNo) return res.status(400).json({ success: false, error: 'Label belum dibuat.' });
+
+    const labelResult = await rajaOngkir.printLabel(komerceOrderNo, req.query.page || 'page_5');
+
+    if (!labelResult.success) {
+      return res.status(400).json({ success: false, error: labelResult.error });
+    }
+
+    const base64 = labelResult.data.base_64;
+    const labelPath = labelResult.data.path || '';
+
+    if (base64) {
+      // Kirim sebagai PDF download
+      const buffer = Buffer.from(base64, 'base64');
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `attachment; filename="label-${komerceOrderNo}.pdf"`);
+      return res.send(buffer);
+    }
+
+    // Fallback: redirect ke URL Komerce
+    if (labelPath) {
+      const USE_SANDBOX = process.env.KOMERCE_USE_SANDBOX !== 'false' && process.env.NODE_ENV !== 'production';
+      const baseUrl = USE_SANDBOX
+        ? 'https://api-sandbox.collaborator.komerce.id'
+        : 'https://api.collaborator.komerce.id';
+      return res.redirect(`${baseUrl}${labelPath}`);
+    }
+
+    res.status(400).json({ success: false, error: 'Label tidak tersedia.' });
+  } catch (error) {
+    console.error('Download label error:', error);
+    res.status(500).json({ success: false, error: 'Gagal mengunduh label.' });
+  }
+});
+
+/**
+ * POST /api/order/:orderId/schedule-pickup
+ * Jadwalkan pickup paket ke Komerce API
+ */
+router.post('/:orderId/schedule-pickup', auth, async (req, res) => {
+  try {
+    const orderId = req.params.orderId;
+    const userRole = req.user.role;
+
+    if (userRole !== ROLES.Admin && userRole !== ROLES.Merchant) {
+      return res.status(403).json({ success: false, error: 'Unauthorized' });
+    }
+
+    const orderDoc = await Order.findById(orderId);
+    if (!orderDoc) return res.status(404).json({ success: false, error: 'Order not found' });
+
+    const komerceOrderNo = orderDoc.shipping?.komerceOrderNo;
+    if (!komerceOrderNo) {
+      return res.status(400).json({ success: false, error: 'Nomor order Komerce tidak ditemukan. Generate label terlebih dahulu.' });
+    }
+
+    const { pickupDate, pickupTime, pickupVehicle = 'Motor' } = req.body;
+
+    if (!pickupDate || !pickupTime) {
+      return res.status(400).json({ success: false, error: 'pickupDate dan pickupTime wajib diisi.' });
+    }
+
+    // Validasi: pickup time minimal 90 menit dari sekarang
+    const pickupDateTime = new Date(`${pickupDate}T${pickupTime}:00`);
+    const minPickupTime = new Date(Date.now() + 90 * 60 * 1000);
+    if (pickupDateTime < minPickupTime) {
+      return res.status(400).json({ success: false, error: 'Waktu pickup minimal 90 menit dari sekarang.' });
+    }
+
+    const pickupResult = await rajaOngkir.schedulePickup(komerceOrderNo, pickupDate, pickupTime, pickupVehicle);
+
+    if (!pickupResult.success) {
+      return res.status(400).json({ success: false, error: pickupResult.error || 'Gagal menjadwalkan pickup' });
+    }
+
+    // Simpan AWB jika ada dari response pickup
+    const awb = pickupResult.awb || pickupResult.data?.awb;
+    if (awb) {
+      await Order.updateOne({ _id: orderId }, { $set: { 'shipping.airwayBill': awb } });
+    }
+
+    res.status(200).json({
+      success: true,
+      message: 'Pickup berhasil dijadwalkan',
+      awb: awb || null,
+      orderNo: komerceOrderNo,
+      pickupDate,
+      pickupTime,
+      pickupVehicle,
+      data: pickupResult.data
+    });
+  } catch (error) {
+    console.error('Schedule pickup error:', error);
+    res.status(500).json({ success: false, error: 'Gagal menjadwalkan pickup' });
+  }
+});
+
+/**
+ * POST /api/order/:orderId/simulate-pickup
+ * Simulasi pickup paket (update status ke Processing/Shipped)
+ * Hanya untuk development/sandbox
+ */
+router.post('/:orderId/simulate-pickup', auth, async (req, res) => {
+  try {
+    const orderId = req.params.orderId;
+    const userRole = req.user.role;
+
+    if (userRole !== ROLES.Admin && userRole !== ROLES.Merchant) {
+      return res.status(403).json({ success: false, error: 'Unauthorized' });
+    }
+
+    const orderDoc = await Order.findById(orderId);
+    if (!orderDoc) {
+      return res.status(404).json({ success: false, error: 'Order not found' });
+    }
+
+    if (!orderDoc.shipping?.airwayBill) {
+      return res.status(400).json({ success: false, error: 'Generate label terlebih dahulu sebelum simulasi pickup.' });
+    }
+
+    const step = req.body.step || 'pickup'; // pickup | transit | delivered
+
+    const statusMap = {
+      pickup: { tracking: 'Dipacking', cart: CART_ITEM_STATUS.Processing },
+      transit: { tracking: 'Dikirim', cart: CART_ITEM_STATUS.Shipped },
+      delivered: { tracking: 'Terkirim', cart: CART_ITEM_STATUS.Delivered }
+    };
+
+    const target = statusMap[step] || statusMap['pickup'];
+
+    // Update shipping tracking status
+    await Order.updateOne(
+      { _id: orderId },
+      { $set: { 'shipping.trackingStatus': target.tracking } }
+    );
+
+    // Update semua cart item status menggunakan bulkWrite
+    const cart = await Cart.findById(orderDoc.cart);
+    if (cart) {
+      const bulkOps = cart.products
+        .filter(item => item.status !== CART_ITEM_STATUS.Cancelled)
+        .map(item => ({
+          updateOne: {
+            filter: { _id: orderDoc.cart, 'products._id': item._id },
+            update: { $set: { 'products.$.status': target.cart } }
+          }
+        }));
+      if (bulkOps.length > 0) {
+        await Cart.bulkWrite(bulkOps);
+      }
+    }
+
+    res.status(200).json({
+      success: true,
+      message: `Simulasi berhasil: ${target.tracking}`,
+      step,
+      trackingStatus: target.tracking,
+      cartItemStatus: target.cart
+    });
+  } catch (error) {
+    console.error('Simulate pickup error:', error);
+    res.status(500).json({ success: false, error: 'Failed to simulate pickup' });
   }
 });
 
